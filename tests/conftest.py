@@ -85,7 +85,14 @@ NOT_MODIFIABLE = {"settings:/system/maxIdleTime"}
 
 def _error(name: str, message: str) -> web.Response:
     return web.json_response(
-        {"error": {"title": "Error", "name": name, "message": message, "actionReply": {}}},
+        {
+            "error": {
+                "title": "Error",
+                "name": name,
+                "message": message,
+                "actionReply": {},
+            }
+        },
         status=500,
     )
 
@@ -136,7 +143,9 @@ class FakeDevice:
         if path not in self.rows:
             return _invalid_path(path)
         rows = self.rows[path]
-        return web.json_response({"rowsCount": len(rows), "rows": rows, "rowsVersion": 0})
+        return web.json_response(
+            {"rowsCount": len(rows), "rows": rows, "rowsVersion": 0}
+        )
 
     async def set_data(self, request: web.Request) -> web.Response:
         if failure := self._take_failure():

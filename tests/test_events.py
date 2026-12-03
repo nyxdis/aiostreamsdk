@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 
 from aiohttp import web
 
@@ -54,10 +55,8 @@ async def test_listener_delivers_events_and_tracks_connection(
     assert received[0][0].native == 9
 
     task.cancel()
-    try:
+    with contextlib.suppress(asyncio.CancelledError):
         await task
-    except asyncio.CancelledError:
-        pass
     assert states == [True, False]
     assert not listener.connected
 
@@ -89,10 +88,8 @@ async def test_listener_resubscribes_after_queue_loss(
     )
     await _wait_for(lambda: received)
     task.cancel()
-    try:
+    with contextlib.suppress(asyncio.CancelledError):
         await task
-    except asyncio.CancelledError:
-        pass
     assert states[:3] == [True, False, True]
 
 
@@ -100,12 +97,12 @@ async def test_listener_retries_when_subscribe_fails(
     client: StreamSDKClient, device: FakeDevice
 ) -> None:
     device.fail_next = web.Response(status=503)
-    listener = EventListener(client, ["player:volume"], lambda _: None, retry_delay=0.01)
+    listener = EventListener(
+        client, ["player:volume"], lambda _: None, retry_delay=0.01
+    )
     task = asyncio.create_task(listener.run())
     await _wait_for(lambda: listener.connected)
     assert len(device.subscriptions) == 1
     task.cancel()
-    try:
+    with contextlib.suppress(asyncio.CancelledError):
         await task
-    except asyncio.CancelledError:
-        pass

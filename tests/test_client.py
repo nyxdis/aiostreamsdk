@@ -51,7 +51,9 @@ def test_node_properties_expose_value_type_and_enum_path() -> None:
 
 
 def test_node_without_typed_value_has_no_value_type() -> None:
-    node = Node.from_api("player:player/data", {"type": "value", "value": {"state": "x"}})
+    node = Node.from_api(
+        "player:player/data", {"type": "value", "value": {"state": "x"}}
+    )
     assert node.value_type is None
     assert node.enum_path is None
     assert node.edit == {}
@@ -142,7 +144,11 @@ async def test_queue_create_poll_and_delete(
     assert device.subscriptions[0]["subscribe"] == [
         {"path": "player:volume", "type": "itemWithValue"}
     ]
-    event = {"path": "player:volume", "itemType": "update", "itemValue": wrap("i32_", 5)}
+    event = {
+        "path": "player:volume",
+        "itemType": "update",
+        "itemValue": wrap("i32_", 5),
+    }
     device.events.put_nowait([event, "garbage"])
     assert await client.poll_queue(queue_id, timeout=1) == [event]
     assert await client.poll_queue(queue_id, timeout=1) == []

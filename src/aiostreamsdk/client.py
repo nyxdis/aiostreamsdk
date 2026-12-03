@@ -284,7 +284,9 @@ class StreamSDKClient:
                 payload={
                     "queueId": queue_id,
                     "subscribe": [],
-                    "unsubscribe": [{"path": p, "type": "itemWithValue"} for p in paths],
+                    "unsubscribe": [
+                        {"path": p, "type": "itemWithValue"} for p in paths
+                    ],
                 },
             )
         except StreamSDKError:
