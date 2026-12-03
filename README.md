@@ -1,5 +1,9 @@
 # aiostreamsdk
 
+[![CI](https://github.com/nyxdis/aiostreamsdk/actions/workflows/ci.yml/badge.svg)](https://github.com/nyxdis/aiostreamsdk/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/nyxdis/aiostreamsdk/badge)](https://scorecard.dev/viewer/?uri=github.com/nyxdis/aiostreamsdk)
+[![PyPI](https://img.shields.io/pypi/v/aiostreamsdk)](https://pypi.org/project/aiostreamsdk/)
+
 Async Python client for the local HTTP API of audio devices built on
 [StreamUnlimited](https://www.streamunlimited.com/) **StreamSDK** (also called NSDK):
 Teufel Cinebar Pro 2 and Motiv Home, and probably Fosi Audio S3, VSSL MX, Arcam,
