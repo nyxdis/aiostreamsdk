@@ -18,7 +18,7 @@ from aiostreamsdk import (
     wrap,
 )
 
-from .conftest import FakeDevice
+from .conftest import FakeDevice, _error
 
 
 def test_unwrap_with_typed_value_returns_plain_value() -> None:
@@ -86,6 +86,14 @@ async def test_get_nodes_skips_missing_paths(client: StreamSDKClient) -> None:
     assert list(nodes) == ["player:volume"]
 
 
+async def test_get_nodes_with_other_api_error_raises(
+    client: StreamSDKClient, device: FakeDevice
+) -> None:
+    device.fail_next = _error("CMAbstractWorker::internal", "boom")
+    with pytest.raises(StreamSDKApiError):
+        await client.get_nodes(["player:volume"])
+
+
 async def test_get_value_returns_typed_value(client: StreamSDKClient) -> None:
     assert await client.get_value("player:volume") == {"type": "i32_", "i32_": 26}
 
@@ -93,6 +101,43 @@ async def test_get_value_returns_typed_value(client: StreamSDKClient) -> None:
 async def test_get_rows_lists_children(client: StreamSDKClient) -> None:
     rows = await client.get_rows("settings:/teufel/soundmodes")
     assert [row["title"] for row in rows] == ["Off", "Night"]
+
+
+async def test_get_rows_without_end_fetches_all_pages_in_order(
+    client: StreamSDKClient, device: FakeDevice
+) -> None:
+    path = "ui:"
+    device.rows[path] = [{"title": str(i), "path": f"ui:/{i}"} for i in range(450)]
+    rows = await client.get_rows(path)
+    assert [row["title"] for row in rows] == [str(i) for i in range(450)]
+    assert [(r["from"], r["to"]) for r in device.row_requests] == [
+        ("0", "200"),
+        ("200", "400"),
+        ("400", "600"),
+    ]
+
+
+async def test_get_rows_with_end_makes_one_request(
+    client: StreamSDKClient, device: FakeDevice
+) -> None:
+    device.rows["ui:"] = [{"title": str(i)} for i in range(450)]
+    rows = await client.get_rows("ui:", 10, 20)
+    assert [row["title"] for row in rows] == [str(i) for i in range(10, 20)]
+    assert len(device.row_requests) == 1
+
+
+async def test_get_rows_without_rows_count_stops_after_first_page(
+    client: StreamSDKClient, device: FakeDevice
+) -> None:
+    device.fail_next = web.json_response({"rows": [{"title": "a"}, 3]})
+    assert await client.get_rows("ui:") == [{"title": "a"}]
+
+
+async def test_get_rows_with_non_dict_answer_returns_empty(
+    client: StreamSDKClient, device: FakeDevice
+) -> None:
+    device.fail_next = web.json_response([1, 2])
+    assert await client.get_rows("ui:") == []
 
 
 async def test_set_value_writes_typed_value(

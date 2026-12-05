@@ -64,7 +64,7 @@ asyncio.run(main())
 | Request | Purpose |
 |---|---|
 | `GET /api/getData?path=<p>&roles=@all` | Read a node (value, title, `modifiable`, `edit` limits or `enumPath`) |
-| `GET /api/getRows?path=<p>&roles=@all&from=0&to=100` | List a container (inputs at `ui:`, settings at `settings:/`) |
+| `GET /api/getRows?path=<p>&roles=@all&from=0&to=200` | List a container (inputs at `ui:`, settings at `settings:/`) |
 | `POST /api/setData` `{"path", "role": "value", "value"}` | Write a typed value such as `{"type": "i32_", "i32_": 30}` |
 | `POST /api/setData` `{"path", "role": "activate", "value"}` | Trigger an action, e.g. `powermanager:goOnline` |
 | `POST /api/event/modifyQueue` / `GET /api/event/pollQueue` | Subscribe to and long-poll value changes |

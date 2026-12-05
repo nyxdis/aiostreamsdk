@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 
 from aiohttp import web
+import pytest
 
 from aiostreamsdk import Event, EventListener, StreamSDKClient, wrap
 
@@ -106,3 +108,111 @@ async def test_listener_retries_when_subscribe_fails(
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await task
+
+
+def _volume_event(value: int) -> list[dict[str, object]]:
+    return [
+        {
+            "path": "player:volume",
+            "itemType": "update",
+            "itemValue": wrap("i32_", value),
+        }
+    ]
+
+
+async def test_listener_with_raising_callback_keeps_delivering_events(
+    client: StreamSDKClient, device: FakeDevice
+) -> None:
+    batches: list[list[Event]] = []
+
+    def on_events(events: list[Event]) -> None:
+        batches.append(events)
+        if len(batches) == 1:
+            raise RuntimeError("boom")
+
+    listener = EventListener(
+        client, ["player:volume"], on_events, poll_timeout=1, retry_delay=0.01
+    )
+    task = asyncio.create_task(listener.run())
+    await _wait_for(lambda: listener.connected)
+    device.events.put_nowait(_volume_event(1))
+    device.events.put_nowait(_volume_event(2))
+    await _wait_for(lambda: len(batches) == 2)
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert batches[1][0].native == 2
+
+
+async def test_listener_with_raising_connection_callback_keeps_delivering_events(
+    client: StreamSDKClient, device: FakeDevice
+) -> None:
+    received: list[list[Event]] = []
+
+    def on_connection_change(_: bool) -> None:
+        raise RuntimeError("boom")
+
+    listener = EventListener(
+        client,
+        ["player:volume"],
+        received.append,
+        on_connection_change=on_connection_change,
+        poll_timeout=1,
+        retry_delay=0.01,
+    )
+    task = asyncio.create_task(listener.run())
+    await _wait_for(lambda: listener.connected)
+    device.events.put_nowait(_volume_event(5))
+    await _wait_for(lambda: received)
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert received[0][0].native == 5
+
+
+async def test_listener_cancelled_while_connected_unsubscribes_queue(
+    client: StreamSDKClient, device: FakeDevice
+) -> None:
+    listener = EventListener(
+        client, ["player:volume"], lambda _: None, poll_timeout=1, retry_delay=0.01
+    )
+    task = asyncio.create_task(listener.run())
+    await _wait_for(lambda: listener.connected)
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    last = device.subscriptions[-1]
+    assert last["queueId"] == device.queue_id
+    assert last["unsubscribe"]
+    assert not listener.connected
+
+
+async def test_listener_cancelled_before_subscribing_sends_no_unsubscribe(
+    client: StreamSDKClient, device: FakeDevice
+) -> None:
+    device.fail_next = web.Response(status=503)
+    listener = EventListener(client, ["player:volume"], lambda _: None, retry_delay=30)
+    task = asyncio.create_task(listener.run())
+    await _wait_for(lambda: device.fail_next is None)
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert device.subscriptions == []
+
+
+async def test_listener_cancelled_while_device_is_silent_still_ends_cancelled(
+    client: StreamSDKClient, device: FakeDevice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("aiostreamsdk.events.UNSUBSCRIBE_TIMEOUT", 0.05)
+    listener = EventListener(
+        client, ["player:volume"], lambda _: None, poll_timeout=1, retry_delay=0.01
+    )
+    task = asyncio.create_task(listener.run())
+    await _wait_for(lambda: listener.connected)
+    device.hang_modify_queue = True
+    started = time.monotonic()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert time.monotonic() - started < 1
+    assert not listener.connected
