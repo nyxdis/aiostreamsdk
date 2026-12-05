@@ -7,9 +7,11 @@ from importlib.metadata import PackageNotFoundError, version
 from .client import (
     PATH_GO_ONLINE,
     PATH_GO_STANDBY,
+    PATH_MUTE,
     PATH_PLAYER_CONTROL,
     PATH_POWER,
     PATH_REBOOT,
+    PATH_VOLUME,
     StreamSDKClient,
 )
 from .events import EventListener
@@ -30,9 +32,11 @@ except PackageNotFoundError:  # pragma: no cover
 __all__ = [
     "PATH_GO_ONLINE",
     "PATH_GO_STANDBY",
+    "PATH_MUTE",
     "PATH_PLAYER_CONTROL",
     "PATH_POWER",
     "PATH_REBOOT",
+    "PATH_VOLUME",
     "Event",
     "EventListener",
     "Node",
