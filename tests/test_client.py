@@ -246,7 +246,7 @@ async def test_get_row_nodes_returns_nodes_and_filters_by_type(
         "ui:/radio",
         "ui:",
     ]
-    audio = await client.get_row_nodes("ui:", 0, 2, type="audio")
+    audio = await client.get_row_nodes("ui:", 0, 2, row_type="audio")
     assert [node.title for node in audio] == ["HDMI-eARC"]
     assert audio[0].type == "audio"
 

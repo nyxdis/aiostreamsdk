@@ -239,19 +239,19 @@ class StreamSDKClient:
         start: int = 0,
         end: int | None = None,
         *,
-        type: str | None = None,  # noqa: A002 - matches the API field name
+        row_type: str | None = None,
     ) -> list[Node]:
         """List a container as :class:`Node` objects instead of raw dicts.
 
-        ``type`` keeps only rows of that row type, e.g. ``"audio"`` for the
+        ``row_type`` keeps only rows of that type, e.g. ``"audio"`` for the
         inputs of ``ui:``. Rows the device answers without a ``path`` keep the
         container path they were read from.
         """
         rows = await self.get_rows(path, start, end)
-        nodes = [Node.from_api(str(row.get("path", path)), row) for row in rows]
-        if type is None:
+        nodes = [Node.from_api(str(row.get("path") or path), row) for row in rows]
+        if row_type is None:
             return nodes
-        return [node for node in nodes if node.type == type]
+        return [node for node in nodes if node.type == row_type]
 
     async def set_value(self, path: str, value: dict[str, Any]) -> None:
         """Write a typed value (see :func:`aiostreamsdk.wrap`).

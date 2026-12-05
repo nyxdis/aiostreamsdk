@@ -54,7 +54,7 @@ async def main() -> None:
         # List inputs: raw rows to play, nodes for their values and metadata
         rows = await sdk.get_rows("ui:")
         await sdk.play_item(rows[0])
-        for node in await sdk.get_row_nodes("ui:", type="audio"):
+        for node in await sdk.get_row_nodes("ui:", row_type="audio"):
             print(node.title, node.path, node.native)
 
         # Follow changes
