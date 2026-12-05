@@ -12,6 +12,9 @@ from .models import Event
 
 _LOGGER = logging.getLogger(__name__)
 
+# Cancelling a listener must not wait the full client timeout when the device is gone.
+UNSUBSCRIBE_TIMEOUT = 2.0
+
 EventCallback = Callable[[list[Event]], None]
 ConnectionCallback = Callable[[bool], None]
 
@@ -94,6 +97,8 @@ class EventListener:
         finally:
             try:
                 if queue_id is not None:
-                    await self._client.delete_queue(queue_id, self._paths)
+                    await self._client.delete_queue(
+                        queue_id, self._paths, timeout=UNSUBSCRIBE_TIMEOUT
+                    )
             finally:
                 self._set_connected(False)

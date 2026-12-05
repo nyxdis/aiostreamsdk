@@ -192,7 +192,8 @@ class StreamSDKClient:
         """List the children of a container node.
 
         With ``end`` one request for ``start``..``end`` is made; otherwise all
-        rows from ``start`` on are fetched page by page.
+        rows from ``start`` on are fetched page by page. For large containers
+        pass ``end``: without it every row is fetched, one request per 200 rows.
         """
         rows: list[dict[str, Any]] = []
         position = start
@@ -292,12 +293,15 @@ class StreamSDKClient:
             raise StreamSDKApiError("invalidAnswer", "Event queue answer is not a list")
         return [event for event in data if isinstance(event, dict)]
 
-    async def delete_queue(self, queue_id: str, paths: Iterable[str]) -> None:
+    async def delete_queue(
+        self, queue_id: str, paths: Iterable[str], *, timeout: float | None = None
+    ) -> None:
         """Unsubscribe paths from a queue (best effort, never raises)."""
         try:
             await self._request(
                 "POST",
                 "event/modifyQueue",
+                timeout=timeout,
                 payload={
                     "queueId": queue_id,
                     "subscribe": [],

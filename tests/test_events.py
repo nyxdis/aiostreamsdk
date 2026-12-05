@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 
 from aiohttp import web
+import pytest
 
 from aiostreamsdk import Event, EventListener, StreamSDKClient, wrap
 
@@ -196,3 +198,21 @@ async def test_listener_cancelled_before_subscribing_sends_no_unsubscribe(
     with contextlib.suppress(asyncio.CancelledError):
         await task
     assert device.subscriptions == []
+
+
+async def test_listener_cancelled_while_device_is_silent_still_ends_cancelled(
+    client: StreamSDKClient, device: FakeDevice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("aiostreamsdk.events.UNSUBSCRIBE_TIMEOUT", 0.05)
+    listener = EventListener(
+        client, ["player:volume"], lambda _: None, poll_timeout=1, retry_delay=0.01
+    )
+    task = asyncio.create_task(listener.run())
+    await _wait_for(lambda: listener.connected)
+    device.hang_modify_queue = True
+    started = time.monotonic()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert time.monotonic() - started < 1
+    assert not listener.connected
