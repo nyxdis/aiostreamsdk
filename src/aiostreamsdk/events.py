@@ -58,7 +58,10 @@ class EventListener:
             return
         self._connected = connected
         if self._on_connection_change is not None:
-            self._on_connection_change(connected)
+            try:
+                self._on_connection_change(connected)
+            except Exception:
+                _LOGGER.exception("Connection callback of %s failed", self._client.host)
 
     async def run(self) -> None:
         """Listen until cancelled."""
@@ -82,6 +85,15 @@ class EventListener:
                     await asyncio.sleep(self._retry_delay)
                     continue
                 if raw:
-                    self._on_events([Event.from_api(item) for item in raw])
+                    try:
+                        self._on_events([Event.from_api(item) for item in raw])
+                    except Exception:
+                        _LOGGER.exception(
+                            "Event callback of %s failed", self._client.host
+                        )
         finally:
-            self._set_connected(False)
+            try:
+                if queue_id is not None:
+                    await self._client.delete_queue(queue_id, self._paths)
+            finally:
+                self._set_connected(False)

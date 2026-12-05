@@ -111,6 +111,7 @@ class FakeDevice:
         self.rows = copy.deepcopy(ROWS)
         self.writes: list[dict[str, Any]] = []
         self.subscriptions: list[dict[str, Any]] = []
+        self.row_requests: list[dict[str, str]] = []
         self.events: asyncio.Queue[list[dict[str, Any]]] = asyncio.Queue()
         self.queue_id = "{00000000-0000-4000-8000-000000000001}"
         self.fail_next: web.Response | None = None
@@ -143,8 +144,10 @@ class FakeDevice:
         if path not in self.rows:
             return _invalid_path(path)
         rows = self.rows[path]
+        self.row_requests.append(dict(request.query))
+        start, end = int(request.query["from"]), int(request.query["to"])
         return web.json_response(
-            {"rowsCount": len(rows), "rows": rows, "rowsVersion": 0}
+            {"rowsCount": len(rows), "rows": rows[start:end], "rowsVersion": 0}
         )
 
     async def set_data(self, request: web.Request) -> web.Response:

@@ -3,7 +3,7 @@
 The API is a tree of nodes addressed by paths such as ``player:volume``:
 
 * ``GET  /api/getData?path=...&roles=@all`` reads a node,
-* ``GET  /api/getRows?path=...&roles=@all&from=0&to=100`` lists a container,
+* ``GET  /api/getRows?path=...&roles=@all&from=0&to=200`` lists a container,
 * ``POST /api/setData`` with ``{"path", "role", "value"}`` writes a value
   (role ``value``) or triggers an action (role ``activate``),
 * ``POST /api/event/modifyQueue`` and ``GET /api/event/pollQueue`` deliver
@@ -31,6 +31,7 @@ from .models import Node
 
 DEFAULT_TIMEOUT = 10.0
 DEFAULT_PORT = 80
+ROWS_PAGE_SIZE = 200
 
 PATH_POWER = "powermanager:target"
 PATH_GO_ONLINE = "powermanager:goOnline"
@@ -90,7 +91,6 @@ class StreamSDKClient:
     def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None:
             self._session = aiohttp.ClientSession()
-            self._owns_session = True
         return self._session
 
     async def _request(
@@ -154,9 +154,9 @@ class StreamSDKClient:
     async def get_nodes(
         self, paths: Iterable[str], *, max_parallel: int = 4
     ) -> dict[str, Node]:
-        """Read several nodes; paths the device does not have are left out.
+        """Read several nodes.
 
-        Connection errors are raised; other API errors skip the node.
+        Paths the device does not have are left out; all other errors are raised.
         """
         semaphore = asyncio.Semaphore(max_parallel)
 
@@ -164,7 +164,7 @@ class StreamSDKClient:
             async with semaphore:
                 try:
                     return await self.get_node(path)
-                except StreamSDKApiError:
+                except StreamSDKPathNotFoundError:
                     return None
 
         ordered = list(dict.fromkeys(paths))
@@ -187,21 +187,38 @@ class StreamSDKClient:
         return None
 
     async def get_rows(
-        self, path: str, start: int = 0, end: int = 200
+        self, path: str, start: int = 0, end: int | None = None
     ) -> list[dict[str, Any]]:
-        """List the children of a container node."""
-        data = await self._request(
-            "GET",
-            "getRows",
-            params={
-                "path": path,
-                "roles": "@all",
-                "from": str(start),
-                "to": str(end),
-            },
-        )
-        rows = data.get("rows") if isinstance(data, dict) else None
-        return [row for row in rows or [] if isinstance(row, dict)]
+        """List the children of a container node.
+
+        With ``end`` one request for ``start``..``end`` is made; otherwise all
+        rows from ``start`` on are fetched page by page.
+        """
+        rows: list[dict[str, Any]] = []
+        position = start
+        while True:
+            data = await self._request(
+                "GET",
+                "getRows",
+                params={
+                    "path": path,
+                    "roles": "@all",
+                    "from": str(position),
+                    "to": str(end if end is not None else position + ROWS_PAGE_SIZE),
+                },
+            )
+            page = data.get("rows") if isinstance(data, dict) else None
+            raw = page if isinstance(page, list) else []
+            rows.extend(row for row in raw if isinstance(row, dict))
+            position += len(raw)
+            count = data.get("rowsCount") if isinstance(data, dict) else None
+            if (
+                end is not None
+                or not raw
+                or not isinstance(count, int)
+                or position >= count
+            ):
+                return rows
 
     async def set_value(self, path: str, value: dict[str, Any]) -> None:
         """Write a typed value (see :func:`aiostreamsdk.wrap`).
