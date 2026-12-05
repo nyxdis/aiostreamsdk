@@ -73,6 +73,26 @@ class Node:
             return str(self.edit["enumPath"])
         return None
 
+    @property
+    def slider_range(self) -> tuple[int, int, int] | None:
+        """``(min, max, step)`` of a slider node, as ints, if it is one.
+
+        The API sends these limits as strings (``{"min": "0", "max": "100",
+        "step": "1"}``); a node whose limits are missing, not numeric or
+        inverted reports ``None`` instead of a range nobody can write.
+        """
+        if self.edit.get("type") != "slider":
+            return None
+        try:
+            low = int(self.edit.get("min", 0))
+            high = int(self.edit.get("max", 0))
+            step = int(self.edit.get("step", 1))
+        except (TypeError, ValueError):
+            return None
+        if high < low:
+            return None
+        return low, high, step if step > 0 else 1
+
     def with_value(self, value: Any) -> Node:
         """Return a copy of the node with a new value."""
         return replace(self, value=value)

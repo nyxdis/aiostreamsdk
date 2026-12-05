@@ -43,9 +43,19 @@ async def main() -> None:
         # Write a typed value (writes wake the device)
         await sdk.set_value("player:volume", wrap("i32_", 30))
 
-        # List inputs and play one
-        inputs = [r for r in await sdk.get_rows("ui:") if r.get("type") == "audio"]
-        await sdk.play_item(inputs[0])
+        # Volume, mute and transport, clamped to what the device accepts
+        await sdk.set_volume(35)  # clamps to 0..100, rounds to the step
+        print(await sdk.get_volume())  # 35
+        await sdk.change_volume(-5)  # 30
+        await sdk.mute()  # settings:/mediaPlayer/mute = true
+        await sdk.pause()
+        await sdk.next_track()
+
+        # List inputs: raw rows to play, nodes for their values and metadata
+        rows = await sdk.get_rows("ui:")
+        await sdk.play_item(rows[0])
+        for node in await sdk.get_row_nodes("ui:", row_type="audio"):
+            print(node.title, node.path, node.native)
 
         # Follow changes
         listener = EventListener(
@@ -74,6 +84,11 @@ Useful paths: `powermanager:target` (power state), `powermanager:goOnline` /
 `player:player/data` (player state and current item), `player:player/control`
 (play, pause, stop, next, previous). Which other nodes exist depends on the model;
 `get_nodes()` skips the ones a device does not have.
+
+`getRows` answers at most 200 rows per request however large `to` is, so
+`get_rows()` pages until the window is filled; `get_row_nodes()` does the same
+and parses every row into a `Node`. `Node.slider_range` gives a slider's
+`(min, max, step)` as ints, which is what `set_volume()` clamps to.
 
 ## Development
 

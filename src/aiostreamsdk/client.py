@@ -27,7 +27,7 @@ from .exceptions import (
     StreamSDKNotModifiableError,
     StreamSDKPathNotFoundError,
 )
-from .models import Node
+from .models import Node, wrap
 
 DEFAULT_TIMEOUT = 10.0
 DEFAULT_PORT = 80
@@ -38,6 +38,8 @@ PATH_GO_ONLINE = "powermanager:goOnline"
 PATH_GO_STANDBY = "powermanager:goNetworkStandby"
 PATH_REBOOT = "powermanager:goReboot"
 PATH_PLAYER_CONTROL = "player:player/control"
+PATH_VOLUME = "player:volume"
+PATH_MUTE = "settings:/mediaPlayer/mute"
 
 
 class StreamSDKClient:
@@ -158,6 +160,8 @@ class StreamSDKClient:
 
         Paths the device does not have are left out; all other errors are raised.
         """
+        if max_parallel < 1:
+            raise ValueError(f"max_parallel must be >= 1, got {max_parallel}")
         semaphore = asyncio.Semaphore(max_parallel)
 
         async def fetch(path: str) -> Node | None:
@@ -191,13 +195,26 @@ class StreamSDKClient:
     ) -> list[dict[str, Any]]:
         """List the children of a container node.
 
-        With ``end`` one request for ``start``..``end`` is made; otherwise all
-        rows from ``start`` on are fetched page by page. For large containers
-        pass ``end``: without it every row is fetched, one request per 200 rows.
+        Reads rows ``start`` up to (but not including) ``end``; without ``end``
+        everything from ``start`` on is fetched. Pages are read until the window
+        is filled, because a device answers at most
+        :data:`ROWS_PAGE_SIZE` rows per request however large ``to`` is.
         """
+        if start < 0:
+            raise ValueError(f"start must be >= 0, got {start}")
+        if end is not None and end < start:
+            raise ValueError(f"end must be >= start={start}, got end={end}")
+
         rows: list[dict[str, Any]] = []
         position = start
         while True:
+            if end is not None and position >= end:
+                return rows
+            page_end = (
+                position + ROWS_PAGE_SIZE
+                if end is None
+                else min(position + ROWS_PAGE_SIZE, end)
+            )
             data = await self._request(
                 "GET",
                 "getRows",
@@ -205,7 +222,7 @@ class StreamSDKClient:
                     "path": path,
                     "roles": "@all",
                     "from": str(position),
-                    "to": str(end if end is not None else position + ROWS_PAGE_SIZE),
+                    "to": str(page_end),
                 },
             )
             page = data.get("rows") if isinstance(data, dict) else None
@@ -213,19 +230,38 @@ class StreamSDKClient:
             rows.extend(row for row in raw if isinstance(row, dict))
             position += len(raw)
             count = data.get("rowsCount") if isinstance(data, dict) else None
-            if (
-                end is not None
-                or not raw
-                or not isinstance(count, int)
-                or position >= count
-            ):
+            if not raw or not isinstance(count, int) or position >= count:
                 return rows
+
+    async def get_row_nodes(
+        self,
+        path: str,
+        start: int = 0,
+        end: int | None = None,
+        *,
+        row_type: str | None = None,
+    ) -> list[Node]:
+        """List a container as :class:`Node` objects instead of raw dicts.
+
+        ``row_type`` keeps only rows of that type, e.g. ``"audio"`` for the
+        inputs of ``ui:``. Rows the device answers without a ``path`` keep the
+        container path they were read from.
+        """
+        rows = await self.get_rows(path, start, end)
+        nodes = [Node.from_api(str(row.get("path") or path), row) for row in rows]
+        if row_type is None:
+            return nodes
+        return [node for node in nodes if node.type == row_type]
 
     async def set_value(self, path: str, value: dict[str, Any]) -> None:
         """Write a typed value (see :func:`aiostreamsdk.wrap`).
 
         Note that writes count as user activity and wake the device.
         """
+        if not isinstance(value, dict) or not isinstance(value.get("type"), str):
+            raise ValueError(
+                f"value for {path} must be a typed value such as wrap('i32_', 30)"
+            )
         await self._request(
             "POST",
             "setData",
@@ -263,6 +299,65 @@ class StreamSDKClient:
     async def play_item(self, media_roles: dict[str, Any]) -> None:
         """Play an item, e.g. an input row from ``getRows("ui:")``."""
         await self.player_control("play", mediaRoles=media_roles)
+
+    async def play(self) -> None:
+        """Resume playback."""
+        await self.player_control("play")
+
+    async def pause(self) -> None:
+        """Pause playback."""
+        await self.player_control("pause")
+
+    async def stop(self) -> None:
+        """Stop playback."""
+        await self.player_control("stop")
+
+    async def next_track(self) -> None:
+        """Skip to the next track."""
+        await self.player_control("next")
+
+    async def previous_track(self) -> None:
+        """Go back to the previous track."""
+        await self.player_control("previous")
+
+    async def get_volume(self, *, path: str = PATH_VOLUME) -> int | None:
+        """Current volume, or ``None`` when the node holds no number."""
+        node = await self.get_node(path)
+        value = node.native
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    async def set_volume(self, volume: int, *, path: str = PATH_VOLUME) -> int:
+        """Set the volume, clamped to the node's slider limits and step.
+
+        The device rejects out-of-range values, so ``set_volume(150)`` on a
+        0-100 device writes 100. Returns the value that was written. Writes
+        wake the device.
+        """
+        node = await self.get_node(path)
+        target = int(round(volume))
+        limits = node.slider_range
+        if limits is not None:
+            low, high, step = limits
+            target = min(max(target, low), high)
+            target = low + int(round((target - low) / step)) * step
+            target = min(max(target, low), high)
+        await self.set_value(path, wrap(node.value_type or "i32_", target))
+        return target
+
+    async def change_volume(self, delta: int, *, path: str = PATH_VOLUME) -> int:
+        """Add ``delta`` to the volume (clamped) and return the new value."""
+        current = await self.get_volume(path=path)
+        if current is None:
+            raise StreamSDKApiError("invalidAnswer", f"{path} holds no volume")
+        return await self.set_volume(current + delta, path=path)
+
+    async def is_muted(self, *, path: str = PATH_MUTE) -> bool:
+        """Whether the device is muted."""
+        return bool((await self.get_node(path)).native)
+
+    async def mute(self, muted: bool = True, *, path: str = PATH_MUTE) -> None:
+        """Mute or unmute the device."""
+        await self.set_value(path, wrap("bool_", muted))
 
     async def create_queue(self, paths: Iterable[str]) -> str:
         """Create an event queue subscribed to value changes of ``paths``."""

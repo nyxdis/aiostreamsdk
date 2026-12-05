@@ -112,6 +112,9 @@ class FakeDevice:
         self.writes: list[dict[str, Any]] = []
         self.subscriptions: list[dict[str, Any]] = []
         self.row_requests: list[dict[str, str]] = []
+        # Devices cap one getRows answer at ROWS_PAGE_SIZE rows, which is why
+        # the client pages; None means "answer exactly the requested window".
+        self.page_cap: int | None = None
         self.events: asyncio.Queue[list[dict[str, Any]]] = asyncio.Queue()
         self.queue_id = "{00000000-0000-4000-8000-000000000001}"
         self.fail_next: web.Response | None = None
@@ -147,8 +150,11 @@ class FakeDevice:
         rows = self.rows[path]
         self.row_requests.append(dict(request.query))
         start, end = int(request.query["from"]), int(request.query["to"])
+        window = rows[start:end]
+        if self.page_cap is not None:
+            window = window[: self.page_cap]
         return web.json_response(
-            {"rowsCount": len(rows), "rows": rows[start:end], "rowsVersion": 0}
+            {"rowsCount": len(rows), "rows": window, "rowsVersion": 0}
         )
 
     async def set_data(self, request: web.Request) -> web.Response:
