@@ -140,6 +140,33 @@ async def test_get_rows_with_non_dict_answer_returns_empty(
     assert await client.get_rows("ui:") == []
 
 
+async def test_get_rows_with_invalid_window_raises(
+    client: StreamSDKClient, device: FakeDevice
+) -> None:
+    with pytest.raises(ValueError, match="start"):
+        await client.get_rows("ui:", -1)
+    with pytest.raises(ValueError, match="end"):
+        await client.get_rows("ui:", 10, 5)
+    assert device.row_requests == []
+
+
+async def test_get_nodes_with_invalid_max_parallel_raises(
+    client: StreamSDKClient,
+) -> None:
+    with pytest.raises(ValueError, match="max_parallel"):
+        await client.get_nodes(["player:volume"], max_parallel=0)
+
+
+async def test_set_value_with_untyped_value_raises(
+    client: StreamSDKClient, device: FakeDevice
+) -> None:
+    with pytest.raises(ValueError, match="typed"):
+        await client.set_value("player:volume", 30)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="typed"):
+        await client.set_value("player:volume", {"i32_": 30})
+    assert device.writes == []
+
+
 async def test_set_value_writes_typed_value(
     client: StreamSDKClient, device: FakeDevice
 ) -> None:
