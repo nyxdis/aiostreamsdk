@@ -158,6 +158,9 @@ class StreamSDKClient:
 
         Paths the device does not have are left out; all other errors are raised.
         """
+        if max_parallel < 1:
+            # Semaphore(0) would let no request through: the call would hang.
+            raise ValueError(f"max_parallel must be >= 1, got {max_parallel}")
         semaphore = asyncio.Semaphore(max_parallel)
 
         async def fetch(path: str) -> Node | None:
@@ -195,6 +198,10 @@ class StreamSDKClient:
         rows from ``start`` on are fetched page by page. For large containers
         pass ``end``: without it every row is fetched, one request per 200 rows.
         """
+        if start < 0:
+            raise ValueError(f"start must be >= 0, got {start}")
+        if end is not None and end < start:
+            raise ValueError(f"end must be >= start={start}, got end={end}")
         rows: list[dict[str, Any]] = []
         position = start
         while True:
@@ -226,6 +233,10 @@ class StreamSDKClient:
 
         Note that writes count as user activity and wake the device.
         """
+        if not isinstance(value, dict) or not isinstance(value.get("type"), str):
+            raise ValueError(
+                f"value for {path} must be a typed value such as wrap('i32_', 30)"
+            )
         await self._request(
             "POST",
             "setData",
